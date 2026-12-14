@@ -16,7 +16,7 @@ from selenium.webdriver.common.keys import Keys
 from webdriver_manager.chrome import ChromeDriverManager
 
 # ==============================================================================
-# 1. CẤU HÌNH BIẾN MÔI TRƯỜNG & DANH MỤC THIẾT BỊ / HÃNG MỤC TIÊU CẦN SĂN KQLCNT
+# 1. CẤU HÌNH BIẾN MÔI TRƯỜNG & DANH SÁCH TỪ KHÓA (MỖI TỪ KHÓA = 1 TAB GSHEET)
 # ==============================================================================
 RAW_GEMINI_KEYS = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_KEYS = [k.strip() for k in RAW_GEMINI_KEYS.split(",") if k.strip()]
@@ -26,43 +26,40 @@ SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "").strip()
 SENDER_PASSWORD = os.environ.get("SENDER_PASSWORD", "").strip()
 RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", "").strip() or SENDER_EMAIL
 
-LAST_RUN_ENV = os.environ.get("LAST_RUN_TIMESTAMP", "").strip()
 EVENT_NAME_ENV = os.environ.get("GITHUB_EVENT_NAME", "").strip()
 CUSTOM_TARGETS_ENV = os.environ.get("TARGET_BRANDS_DEVICES", "").strip()
 
-# Danh sách Hãng sản xuất & Thiết bị y tế chuyên sâu cần theo dõi kết quả trúng thầu
-DEFAULT_TARGET_BRANDS = [
-    "fujifilm", "olympus", "karl storz", "pentax", "richard wolf", "stryker",
-    "siemens", "ge", "general electric", "philips", "canon", "toshiba", "united imaging",
-    "mindray", "drager", "maquet", "getinge", "baxter", "fresenius", "nihon kohden",
-    "medtronic", "steris", "belimed", "lumenis", "ems", "sonosite", "samsung medison"
-]
-
-DEFAULT_TARGET_DEVICES = [
-    # Nội soi - Ống soi - Phẫu thuật
-    "nội soi", "ống soi", "optic nội soi", "dụng cụ nội soi", "ercp",
-    "tán sỏi laser", "máy tán sỏi", "dao mổ", "robot phẫu thuật",
-    # Chẩn đoán hình ảnh (CT, MRI, X-quang, Siêu âm, C-Arm)
-    "cắt lớp vi tính", "máy chụp ct", "ct scanner", "cộng hưởng từ", "máy mri",
-    "x-quang", "c-arm", "c arm", "máy siêu âm", "siêu âm màu", "siêu âm chẩn đoán",
-    "pacs", "ris/pacs",
-    # Phòng mổ - Gây mê - Hồi sức - Tiệt trùng - Thận nhân tạo
-    "bàn mổ", "đèn mổ", "máy gây mê", "máy thở", "monitor theo dõi bệnh nhân",
-    "máy hấp tiệt trùng", "nồi hấp", "thận nhân tạo", "máy chạy thận", "hdf online"
+# Danh sách từ khóa mặc định nếu chưa khai báo Secret TARGET_BRANDS_DEVICES
+DEFAULT_KEYWORDS = [
+    "fujifilm",
+    "olympus",
+    "karl storz",
+    "siemens",
+    "nội soi",
+    "ống soi",
+    "cắt lớp vi tính",
+    "cộng hưởng từ",
+    "máy siêu âm",
+    "pacs"
 ]
 
 if CUSTOM_TARGETS_ENV:
-    USER_TARGET_LIST = [x.strip().lower() for x in CUSTOM_TARGETS_ENV.split(",") if x.strip()]
+    TARGET_KEYWORDS = list(dict.fromkeys(
+        [x.strip().lower() for x in CUSTOM_TARGETS_ENV.split(",") if x.strip()]
+    ))
 else:
-    USER_TARGET_LIST = []
+    TARGET_KEYWORDS = DEFAULT_KEYWORDS
 
-ALL_SEARCH_KEYWORDS = list(dict.fromkeys(
-    USER_TARGET_LIST if USER_TARGET_LIST else (DEFAULT_TARGET_BRANDS[:12] + DEFAULT_TARGET_DEVICES[:18])
-))
+# Mốc bắt đầu thu thập dữ liệu lịch sử: 01/01/2024
+HISTORICAL_START_ISO = "2024-01-01T00:00:00.000"
 
-MATCH_FILTER_KEYWORDS = list(dict.fromkeys(
-    USER_TARGET_LIST if USER_TARGET_LIST else (DEFAULT_TARGET_BRANDS + DEFAULT_TARGET_DEVICES)
-))
+# Giới hạn số trang quét cho MỖI từ khóa trong 1 phiên chạy để chống Timeout & Quota Token
+# (50 bản ghi/trang x 4 trang = tối đa 200 gói mới/từ khóa mỗi lần chạy; lần sau chạy tiếp trang kế tiếp)
+SERVER_MAX_PAGE_SIZE = 50
+MAX_PAGES_PER_KW_PER_RUN = 4
+
+# Quét TOÀN QUỐC (63 tỉnh/thành)
+FILTER_14_PROVINCES_ONLY = False
 
 EXCLUDE_NON_MEDICAL_PATTERNS = [
     "thẩm định giá đất", "thi hành bản án", "tuần tra, kiểm tra rừng",
@@ -79,85 +76,127 @@ CONSUMABLE_MEDICAL_TERMS = [
     "vật tư tiêu hao", "hóa chất xét nghiệm", "sinh phẩm"
 ]
 
-# ==============================================================================
-# 2. DANH SÁCH 14 TỈNH / THÀNH PHỐ MỤC TIÊU (CÓ THỂ MỞ RỘNG TOÀN QUỐC NẾU CẦN)
-# ==============================================================================
-# Đặt FILTER_14_PROVINCES_ONLY = False nếu bạn muốn quét KQLCNT thiết bị/hãng trên TOÀN QUỐC
-FILTER_14_PROVINCES_ONLY = True
-
-PROV_NAME_NORMALIZE_MAP = {
-    "thành phố đà nẵng": "Thành phố Đà Nẵng",
-    "tỉnh quảng nam": "Thành phố Đà Nẵng",
-    "tỉnh quảng ngãi": "Tỉnh Quảng Ngãi",
-    "tỉnh kon tum": "Tỉnh Quảng Ngãi",
-    "tỉnh đắk lắk": "Tỉnh Đắk Lắk",
-    "tỉnh phú yên": "Tỉnh Đắk Lắk",
-    "tỉnh gia lai": "Tỉnh Gia Lai",
-    "tỉnh bình định": "Tỉnh Gia Lai",
-    "tỉnh khánh hòa": "Tỉnh Khánh Hòa",
-    "tỉnh ninh thuận": "Tỉnh Khánh Hòa",
-    "tỉnh lâm đồng": "Tỉnh Lâm Đồng",
-    "tỉnh đắk nông": "Tỉnh Lâm Đồng",
-    "tỉnh bình thuận": "Tỉnh Lâm Đồng",
-    "thành phố hồ chí minh": "Thành phố Hồ Chí Minh",
-    "tỉnh bình dương": "Thành phố Hồ Chí Minh",
-    "tỉnh bà rịa - vũng tàu": "Thành phố Hồ Chí Minh",
-    "tỉnh bà rịa vũng tàu": "Thành phố Hồ Chí Minh",
-    "tỉnh đồng nai": "Thành phố Đồng Nai",
-    "tỉnh bình phước": "Thành phố Đồng Nai",
-    "tỉnh tây ninh": "Tỉnh Tây Ninh",
-    "tỉnh long an": "Tỉnh Tây Ninh",
-    "tỉnh đồng tháp": "Tỉnh Đồng Tháp",
-    "tỉnh tiền giang": "Tỉnh Đồng Tháp",
-    "tỉnh vĩnh long": "Tỉnh Vĩnh Long",
-    "tỉnh bến tre": "Tỉnh Vĩnh Long",
-    "tỉnh trà vinh": "Tỉnh Vĩnh Long",
-    "tỉnh an giang": "Tỉnh An Giang",
-    "tỉnh kiên giang": "Tỉnh An Giang",
-    "thành phố cần thơ": "Thành phố Cần Thơ",
-    "tỉnh hậu giang": "Thành phố Cần Thơ",
-    "tỉnh sóc trăng": "Thành phố Cần Thơ",
-    "tỉnh cà mau": "Tỉnh Cà Mau",
-    "tỉnh bạc liêu": "Tỉnh Cà Mau",
-}
-
-LOCATION_ALIASES = {
-    "Thành phố Đà Nẵng": ["đà nẵng", "quảng nam", "tam kỳ", "hội an"],
-    "Tỉnh Quảng Ngãi": ["quảng ngãi", "kon tum"],
-    "Tỉnh Đắk Lắk": ["đắk lắk", "đắc lắc", "buôn ma thuột", "phú yên", "tuy hòa"],
-    "Tỉnh Gia Lai": ["gia lai", "pleiku", "bình định", "quy nhơn"],
-    "Tỉnh Khánh Hòa": ["khánh hòa", "nha trang", "ninh thuận", "phan rang"],
-    "Tỉnh Lâm Đồng": ["lâm đồng", "đà lạt", "bảo lộc", "đắk nông", "bình thuận", "phan thiết"],
-    "Thành phố Hồ Chí Minh": ["hồ chí minh", "tp.hcm", "tphcm", "tp hcm", "bình dương", "bà rịa", "vũng tàu"],
-    "Thành phố Đồng Nai": ["đồng nai", "biên hòa", "long khánh", "bình phước", "đồng xoài"],
-    "Tỉnh Tây Ninh": ["tây ninh", "long an", "tân an"],
-    "Tỉnh Đồng Tháp": ["đồng tháp", "cao lãnh", "sa đéc", "tiền giang", "mỹ tho"],
-    "Tỉnh Vĩnh Long": ["vĩnh long", "bến tre", "trà vinh"],
-    "Tỉnh An Giang": ["an giang", "long xuyên", "châu đốc", "kiên giang", "rạch giá", "phú quốc"],
-    "Thành phố Cần Thơ": ["cần thơ", "hậu giang", "sóc trăng"],
-    "Tỉnh Cà Mau": ["cà mau", "bạc liêu"]
-}
-
 TZ_VN = timezone(timedelta(hours=7))
 NOW_VN = datetime.now(TZ_VN)
 TODAY_STR = NOW_VN.strftime("%H:%M %d/%m/%Y")
-
-if LAST_RUN_ENV:
-    try:
-        parsed_last_run = datetime.fromisoformat(LAST_RUN_ENV.replace("Z", "+00:00")).astimezone(TZ_VN)
-        START_TIME = parsed_last_run - timedelta(minutes=15)
-    except Exception:
-        START_TIME = NOW_VN - timedelta(hours=72)
-else:
-    # Mặc định quét 72 giờ gần nhất khi chạy thủ công để bắt trọn các KQLCNT mới công bố
-    START_TIME = NOW_VN - timedelta(hours=72)
-
+NOW_ISO = NOW_VN.strftime("%Y-%m-%dT%H:%M:%S.999")
 BASE_DOMAIN = "muasamcong.mof.gov.vn"
-SERVER_MAX_PAGE_SIZE = 50
-MAX_RECORDS_PER_KW = 150
 
 # ==============================================================================
-# 3. KHỞI TẠO CHROME & ĐỌC LỊCH SỬ CHỐNG TRÙNG TỪ GOOGLE SHEET
+# 2. CHUẨN HÓA TÊN TAB GOOGLE SHEET CHO TỪNG TỪ KHÓA & QUẢN LÝ TRẠNG THÁI (STATE)
+# ==============================================================================
+def make_sheet_tab_name(keyword):
+    """Chuyển từ khóa thành tên tab Google Sheet hợp lệ (tối đa 90 ký tự, bỏ ký tự cấm)."""
+    clean = re.sub(r'[\\/*?:\[\]]', ' ', str(keyword).strip())
+    clean = re.sub(r'\s+', ' ', clean).strip()
+    # Viết hoa chữ cái đầu mỗi từ cho đẹp mắt (VD: "fujifilm" -> "Fujifilm", "cắt lớp vi tính" -> "Cắt Lớp Vi Tính")
+    return clean.title()[:90] if clean else "KQLCNT"
+
+def connect_gsheet_client():
+    gsheet_id = os.environ.get("GSHEET_ID", "").strip()
+    sa_json = os.environ.get("GCP_SERVICE_ACCOUNT_JSON", "").strip()
+    if not gsheet_id or not sa_json:
+        return None
+    try:
+        import gspread
+        from google.oauth2.service_account import Credentials
+        creds_dict = json.loads(sa_json)
+        scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive"
+        ]
+        creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+        return gspread.authorize(creds).open_by_key(gsheet_id)
+    except Exception as e:
+        print(f"[CẢNH BÁO KẾT NỐI GSHEET] {e}")
+        return None
+
+def load_crawl_state_and_existing_keys(sh):
+    """
+    Đọc trạng thái phân trang từ tab '_CRAWL_STATE' và danh sách khóa đã lưu ở từng tab từ khóa.
+    Cấu trúc tab '_CRAWL_STATE':
+    [Keyword, TabName, BackfillDone (YES/NO), NextPage, ToDateCursor, LastIncrementalSync, TotalSaved]
+    """
+    state_map = {}
+    existing_keys_by_tab = {}
+
+    if not sh:
+        return state_map, existing_keys_by_tab
+
+    try:
+        all_ws = sh.worksheets()
+        ws_titles = {w.title: w for w in all_ws}
+
+        # 1. Đọc hoặc khởi tạo tab _CRAWL_STATE
+        if "_CRAWL_STATE" in ws_titles:
+            ws_state = ws_titles["_CRAWL_STATE"]
+            rows = ws_state.get_all_values()
+            for r in rows[1:]:
+                if r and r[0].strip():
+                    kw_low = r[0].strip().lower()
+                    state_map[kw_low] = {
+                        "keyword": kw_low,
+                        "tab_name": r[1].strip() if len(r) > 1 else make_sheet_tab_name(kw_low),
+                        "backfill_done": (r[2].strip().upper() == "YES") if len(r) > 2 else False,
+                        "next_page": int(r[3]) if len(r) > 3 and r[3].strip().isdigit() else 0,
+                        "to_date_cursor": r[4].strip() if len(r) > 4 and r[4].strip() else NOW_ISO,
+                        "last_inc_sync": r[5].strip() if len(r) > 5 and r[5].strip() else "",
+                        "total_saved": int(r[6]) if len(r) > 6 and r[6].strip().isdigit() else 0,
+                    }
+        else:
+            ws_state = sh.add_worksheet(title="_CRAWL_STATE", rows=200, cols=8)
+            ws_state.append_row([
+                "Keyword", "TabName", "BackfillDone", "NextPage",
+                "ToDateCursor", "LastIncrementalSync", "TotalSaved"
+            ], value_input_option="USER_ENTERED")
+
+        # 2. Đọc khóa đã có trên từng tab từ khóa để chống trùng tuyệt đối
+        for kw in TARGET_KEYWORDS:
+            tab_name = make_sheet_tab_name(kw)
+            if tab_name in ws_titles:
+                vals = ws_titles[tab_name].col_values(1)[1:]
+                existing_keys_by_tab[tab_name] = set(v.strip() for v in vals if v.strip())
+            else:
+                existing_keys_by_tab[tab_name] = set()
+
+    except Exception as e:
+        print(f"[CẢNH BÁO ĐỌC STATE GSHEET] {e}")
+
+    return state_map, existing_keys_by_tab
+
+def save_crawl_state(sh, state_map):
+    """Lưu lại tiến độ phân trang mới nhất vào tab '_CRAWL_STATE' ngay sau khi quét."""
+    if not sh or not state_map:
+        return
+    try:
+        try:
+            ws_state = sh.worksheet("_CRAWL_STATE")
+        except Exception:
+            ws_state = sh.add_worksheet(title="_CRAWL_STATE", rows=200, cols=8)
+
+        rows_to_write = [[
+            "Keyword", "TabName", "BackfillDone", "NextPage",
+            "ToDateCursor", "LastIncrementalSync", "TotalSaved"
+        ]]
+        for kw_low, st in state_map.items():
+            rows_to_write.append([
+                kw_low,
+                st.get("tab_name", make_sheet_tab_name(kw_low)),
+                "YES" if st.get("backfill_done") else "NO",
+                st.get("next_page", 0),
+                st.get("to_date_cursor", NOW_ISO),
+                st.get("last_inc_sync", ""),
+                st.get("total_saved", 0)
+            ])
+
+        ws_state.clear()
+        ws_state.update(values=rows_to_write, range_name="A1", value_input_option="USER_ENTERED")
+        print("-> Đã cập nhật con trỏ tiến độ vào tab '_CRAWL_STATE'.")
+    except Exception as e:
+        print(f"[CẢNH BÁO LƯU STATE GSHEET] {e}")
+
+# ==============================================================================
+# 3. KHỞI TẠO CHROME HEADLESS & CÁC HÀM ĐỊNH DẠNG CHUẨN
 # ==============================================================================
 def init_driver():
     chrome_options = Options()
@@ -173,36 +212,6 @@ def init_driver():
     )
     return webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=chrome_options)
 
-def get_existing_keys_from_gsheet():
-    gsheet_id = os.environ.get("GSHEET_ID", "").strip()
-    sa_json = os.environ.get("GCP_SERVICE_ACCOUNT_JSON", "").strip()
-    if not gsheet_id or not sa_json:
-        return set()
-    try:
-        import gspread
-        from google.oauth2.service_account import Credentials
-
-        creds_dict = json.loads(sa_json)
-        scopes = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
-        creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-        gc = gspread.authorize(creds)
-        sh = gc.open_by_key(gsheet_id)
-
-        existing_keys = set()
-        if "KQLCNT" in [w.title for w in sh.worksheets()]:
-            ws = sh.worksheet("KQLCNT")
-            for row in ws.get_all_values()[1:]:
-                if row and str(row[0]).strip():
-                    existing_keys.add(str(row[0]).strip())
-        print(f"-> Đã tải {len(existing_keys)} mã KQLCNT lịch sử từ Google Sheet để chống trùng.")
-        return existing_keys
-    except Exception as e:
-        print(f"[CẢNH BÁO ĐỌC LỊCH SỬ GSHEET] {e}")
-        return set()
-
-# ==============================================================================
-# 4. ĐỊNH DẠNG TIỀN TỆ, THỜI GIAN & KIỂM TRA ĐỊA PHƯƠNG CHUẨN XÁC
-# ==============================================================================
 def format_currency(val):
     if val is None or val == "":
         return "Chưa công khai"
@@ -226,44 +235,22 @@ def format_date_str(date_str):
     except Exception:
         return str(date_str)
 
-def check_location(item):
+def extract_province_nationwide(item):
+    """Lấy chính xác tên Tỉnh/Thành phố trên toàn quốc (63 tỉnh/thành)."""
     locations_arr = item.get("locations") or item.get("bidLocation") or []
-    raw_provs = []
-    normalized_provs = []
-
+    provs = []
     if isinstance(locations_arr, list):
         for loc in locations_arr:
             if isinstance(loc, dict):
-                p_orig = str(loc.get("provName") or "").strip()
-                if p_orig:
-                    raw_provs.append(p_orig)
-                    p_low = p_orig.lower()
-                    if p_low in PROV_NAME_NORMALIZE_MAP:
-                        normalized_provs.append(PROV_NAME_NORMALIZE_MAP[p_low])
-
-    if not FILTER_14_PROVINCES_ONLY:
-        if normalized_provs:
-            return list(dict.fromkeys(normalized_provs))
-        if raw_provs:
-            return list(dict.fromkeys(raw_provs))
-        return ["Toàn quốc"]
-
-    if raw_provs:
-        return list(dict.fromkeys(normalized_provs))
-
-    investor = str(item.get("investorName") or item.get("procuringEntityName") or "").lower()
-    title_raw = item.get("bidName")
-    title = str(title_raw[0] if isinstance(title_raw, list) and title_raw else (title_raw or "")).lower()
-    header_text = f"{investor} {title}"
-
-    for canonical_name, aliases in LOCATION_ALIASES.items():
-        if any(alias in header_text for alias in aliases):
-            normalized_provs.append(canonical_name)
-
-    return list(dict.fromkeys(normalized_provs))
+                p_name = str(loc.get("provName") or "").strip()
+                if p_name:
+                    provs.append(p_name)
+    if provs:
+        return ", ".join(list(dict.fromkeys(provs)))
+    return "Toàn quốc / Chưa rõ tỉnh"
 
 # ==============================================================================
-# 5. DEEP-SCAN CHI TIẾT KQLCNT: NHÀ THẦU TRÚNG, GIÁ TRÚNG & HÀNG HÓA (MODEL/HÃNG)
+# 4. DEEP-SCAN CHI TIẾT KQLCNT: NHÀ THẦU TRÚNG, GIÁ TRÚNG & HÀNG HÓA (MODEL/HÃNG)
 # ==============================================================================
 def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", bid_field="HH", bid_form="DTRR"):
     js_deep_scan_kqlcnt = """
@@ -277,7 +264,6 @@ def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", b
     async function runScan() {
         let out = { resultDetail: null, goodsTables: [] };
 
-        // 1. Lấy chi tiết Kết quả LCNT (Nhà thầu trúng, Giá trúng thầu, Số QĐ)
         let resultEndpoints = [
             '/o/egp-portal-contractor-selection-v2/services/expose/lcnt/bid-result-view/get-by-notify-id',
             '/o/egp-portal-contractor-selection-v2/services/expose/lcnt/bid-result-view/get-by-id'
@@ -299,7 +285,6 @@ def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", b
             } catch (e) {}
         }
 
-        // 2. Lấy danh mục hàng hóa chi tiết từ HSMT / Biểu mẫu mời thầu (tên máy, model, hãng, xuất xứ)
         if (bidForm === 'CGTTRG' || bidForm === 'CGTT') {
             try {
                 let r2 = await fetch('/o/egp-portal-contractor-selection-v2/services/lcnt_tbmcgtt_hsmt', {
@@ -350,11 +335,8 @@ def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", b
         if not isinstance(raw, dict):
             return winners, winning_prices, decision_no, result_date, goods_items
 
-        # Bóc tách kết quả trúng thầu từ resultDetail
         res_det = raw.get("resultDetail") or {}
         if isinstance(res_det, dict):
-            res_str = json.dumps(res_det, ensure_ascii=False)
-            # Tìm số quyết định phê duyệt KQLCNT
             for k in ["decisionNo", "decisionNoPass", "approvalDecisionNo"]:
                 if res_det.get(k):
                     decision_no = str(res_det[k]).strip()
@@ -364,7 +346,6 @@ def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", b
                     result_date = format_date_str(res_det[k])
                     break
 
-            # Quét đệ quy tìm danh sách nhà thầu trúng thầu (contractorName, winPrice / bidWinPrice)
             def extract_winners_recursive(obj):
                 if isinstance(obj, dict):
                     c_name = obj.get("contractorName") or obj.get("bidderName") or obj.get("winnerName")
@@ -382,7 +363,6 @@ def get_kqlcnt_detail_and_items(driver, notify_id, notify_no, notify_ver="00", b
 
             extract_winners_recursive(res_det)
 
-        # Bóc tách danh mục hàng hóa (Tên máy, Model, Hãng, Xuất xứ, Số lượng, Đơn giá)
         for tbl_block in (raw.get("goodsTables") or []):
             if not isinstance(tbl_block, dict):
                 continue
@@ -433,7 +413,7 @@ def build_kqlcnt_url(item, code, notify_ver):
     )
 
 # ==============================================================================
-# 6. TRÍCH XUẤT TOKEN SESSION & QUÉT KQLCNT TỪ CỔNG MUA SẮM CÔNG
+# 5. TRÍCH XUẤT TOKEN SESSION & QUÉT LỊCH SỬ / CẬP NHẬT MỚI THEO TỪNG TỪ KHÓA
 # ==============================================================================
 def get_latest_token_from_perf(driver):
     js_get_token = """
@@ -472,18 +452,14 @@ def refresh_session_token(driver, kw_hint="y tế"):
     time.sleep(8)
     return get_latest_token_from_perf(driver)
 
-def fetch_kqlcnt_results(driver):
-    print(f"-> Khung thời gian quét KQLCNT: {START_TIME.strftime('%H:%M %d/%m/%Y')} -> {TODAY_STR}")
+def fetch_kqlcnt_by_keyword_with_checkpoint(driver, state_map, existing_keys_by_tab):
+    print(f"=== BẮT ĐẦU QUÉT KQLCNT TOÀN QUỐC ({len(TARGET_KEYWORDS)} TỪ KHÓA -> {len(TARGET_KEYWORDS)} TAB GSHEET) ===")
     driver.get(f"https://{BASE_DOMAIN}/web/guest/contractor-selection?render=index")
     time.sleep(9)
 
     token_val = get_latest_token_from_perf(driver) or refresh_session_token(driver, "nội soi")
-    unique_matches = {}
-    scanned_keys = set()
     api_calls = 0
-
-    from_date_str = START_TIME.strftime("%Y-%m-%dT%H:%M:%S.000")
-    to_date_str = NOW_VN.strftime("%Y-%m-%dT%H:%M:%S.999")
+    results_by_tab = {}
 
     js_search_kqlcnt = """
     var callback = arguments[arguments.length - 1];
@@ -497,7 +473,6 @@ def fetch_kqlcnt_results(driver):
     let url = '/o/egp-portal-contractor-selection-v2/services/smart/search';
     if (token) url += '?token=' + token;
 
-    // Lọc các thông báo đã có KQLCNT (caseKHKQ = 1)
     const payload = [{
         pageSize: pageSize,
         pageNumber: String(pageNum),
@@ -527,50 +502,100 @@ def fetch_kqlcnt_results(driver):
     .catch(err => callback({ error: err.toString() }));
     """
 
-    for kw in ALL_SEARCH_KEYWORDS:
-        if api_calls >= 12:
-            new_tok = refresh_session_token(driver, kw)
-            if new_tok:
-                token_val = new_tok
-            api_calls = 0
+    for kw in TARGET_KEYWORDS:
+        kw_low = kw.strip().lower()
+        tab_name = make_sheet_tab_name(kw_low)
+        results_by_tab.setdefault(tab_name, [])
+        tab_existing_keys = existing_keys_by_tab.setdefault(tab_name, set())
 
-        print(f"-> Quét KQLCNT cho từ khóa thiết bị/hãng: '{kw}'...")
-        page_num = 0
-        fetched = 0
+        # Khởi tạo state nếu từ khóa này lần đầu được thêm
+        st = state_map.setdefault(kw_low, {
+            "keyword": kw_low,
+            "tab_name": tab_name,
+            "backfill_done": False,
+            "next_page": 0,
+            "to_date_cursor": NOW_ISO,
+            "last_inc_sync": "",
+            "total_saved": len(tab_existing_keys)
+        })
+        st["tab_name"] = tab_name
 
-        while fetched < MAX_RECORDS_PER_KW:
+        # Xác định chế độ chạy cho từ khóa này:
+        # Chế độ A (Backfill lịch sử 01/01/2024 -> to_date_cursor): Nếu backfill_done == False
+        # Chế độ B (Cập nhật mới hàng ngày): Nếu backfill_done == True
+        if not st["backfill_done"]:
+            mode_label = f"LỊCH SỬ (01/01/2024 -> {st['to_date_cursor'][:10]}, tiếp tục từ trang {st['next_page']})"
+            from_date_str = HISTORICAL_START_ISO
+            to_date_str = st["to_date_cursor"]
+            page_num = st["next_page"]
+            max_pages_this_run = MAX_PAGES_PER_KW_PER_RUN
+        else:
+            last_sync_dt = None
+            if st.get("last_inc_sync"):
+                try:
+                    last_sync_dt = datetime.fromisoformat(st["last_inc_sync"]) - timedelta(minutes=30)
+                except Exception:
+                    last_sync_dt = None
+            if not last_sync_dt:
+                last_sync_dt = NOW_VN - timedelta(hours=48)
+            from_date_str = last_sync_dt.strftime("%Y-%m-%dT%H:%M:%S.000")
+            to_date_str = NOW_ISO
+            page_num = 0
+            max_pages_this_run = 6
+            mode_label = f"CẬP NHẬT MỚI ({from_date_str[:16]} -> {to_date_str[:16]})"
+
+        print(f"\n-> Từ khóa '{kw_low}' [Tab: {tab_name}] | Chế độ: {mode_label}")
+
+        pages_scanned = 0
+        reached_end_of_query = False
+        total_elements = None
+        oldest_pub_date_in_batch = None
+
+        while pages_scanned < max_pages_this_run:
+            if api_calls >= 12:
+                new_tok = refresh_session_token(driver, kw_low)
+                if new_tok:
+                    token_val = new_tok
+                api_calls = 0
+
             raw_res = driver.execute_async_script(
-                js_search_kqlcnt, kw, page_num, SERVER_MAX_PAGE_SIZE, token_val, from_date_str, to_date_str
+                js_search_kqlcnt, kw_low, page_num, SERVER_MAX_PAGE_SIZE, token_val, from_date_str, to_date_str
             )
             api_calls += 1
             res = raw_res.get("body") if isinstance(raw_res, dict) else raw_res
             data_list = []
 
             if isinstance(res, list) and res and isinstance(res[0], dict):
-                data_list = res[0].get("page", {}).get("content", [])
+                page_obj = res[0].get("page", {})
+                data_list = page_obj.get("content", [])
+                total_elements = page_obj.get("totalElements")
             elif isinstance(res, dict):
-                data_list = res.get("page", {}).get("content", [])
+                page_obj = res.get("page", {})
+                data_list = page_obj.get("content", [])
+                total_elements = page_obj.get("totalElements")
 
             if not data_list:
+                reached_end_of_query = True
                 break
 
-            fetched += len(data_list)
+            pages_scanned += 1
+            print(f"   + Trang {page_num} (Tổng hệ thống: {total_elements or '?'}): tải {len(data_list)} bản ghi...")
 
             for item in data_list:
                 if not isinstance(item, dict):
                     continue
+
+                pub_raw = str(item.get("publicDate") or item.get("originalPublicDate") or "").strip()
+                if pub_raw:
+                    if oldest_pub_date_in_batch is None or pub_raw < oldest_pub_date_in_batch:
+                        oldest_pub_date_in_batch = pub_raw
 
                 notify_id = str(item.get("id") or item.get("notifyId") or "").strip()
                 code = str(item.get("notifyNo") or item.get("bidNo") or notify_id).strip()
                 notify_ver = str(item.get("notifyVersion") or "00").strip()
                 u_key = f"{code}-{notify_ver}"
 
-                if not code or u_key in unique_matches or u_key in scanned_keys:
-                    continue
-                scanned_keys.add(u_key)
-
-                matched_provs = check_location(item)
-                if not matched_provs:
+                if not code or u_key in tab_existing_keys:
                     continue
 
                 bid_name_raw = item.get("bidName")
@@ -582,6 +607,7 @@ def fetch_kqlcnt_results(driver):
                 if any(c in title.lower() for c in CONSUMABLE_MEDICAL_TERMS) and not any(d in title.lower() for d in ["máy ", "hệ thống ", "ống soi", "nội soi"]):
                     continue
 
+                province_str = extract_province_nationwide(item)
                 bid_field = str(item.get("bidField") or "HH").strip() or "HH"
                 bid_form = str(item.get("bidForm") or "DTRR").strip()
                 pkg_price = format_currency(item.get("bidPrice") or item.get("estAmount") or item.get("priceInit"))
@@ -593,43 +619,75 @@ def fetch_kqlcnt_results(driver):
                 goods_text_lower = json.dumps(goods_items, ensure_ascii=False).lower()
                 full_check_text = f"{title} {goods_text_lower}".lower()
 
-                matched_targets = [t for t in MATCH_FILTER_KEYWORDS if t in full_check_text]
-                if not matched_targets:
+                # Kiểm tra từ khóa khớp trong tiêu đề hoặc trong bảng hàng hóa (hãng/model/tên máy)
+                if kw_low not in full_check_text:
                     continue
 
-                # Trích xuất danh sách Hãng & Model nổi bật từ bảng hàng hóa
-                brands_found = list(dict.fromkeys([g["hang_sx"] for g in goods_items if g.get("hang_sx")]))
-                models_found = list(dict.fromkeys([f"{g['ten_thiet_bi']} (Model: {g['model']} - Hãng: {g['hang_sx']})" for g in goods_items if g.get("model") or g.get("hang_sx")]))
+                tab_existing_keys.add(u_key)
 
-                unique_matches[u_key] = {
+                brands_found = list(dict.fromkeys([g["hang_sx"] for g in goods_items if g.get("hang_sx")]))
+                models_found = list(dict.fromkeys([
+                    f"{g['ten_thiet_bi']} (Model: {g['model']} - Hãng: {g['hang_sx']})"
+                    for g in goods_items if g.get("model") or g.get("hang_sx")
+                ]))
+
+                results_by_tab[tab_name].append({
                     "code": code,
                     "notify_ver": notify_ver,
+                    "tab_name": tab_name,
+                    "keyword": kw_low,
                     "decision_no": decision_no,
-                    "result_date": res_date or format_date_str(item.get("publicDate")),
+                    "result_date": res_date or format_date_str(pub_raw),
                     "stage": "KQLCNT (Đã có kết quả trúng thầu)",
                     "title": title,
                     "investor": investor,
-                    "province": ", ".join(matched_provs),
+                    "province": province_str,
                     "pkg_price": pkg_price,
                     "winner_name": "; ".join(winners) if winners else "Xem chi tiết trên Cổng MSC",
                     "win_price": "; ".join(win_prices) if win_prices else pkg_price,
-                    "brands_detected": ", ".join(brands_found) if brands_found else ", ".join(matched_targets),
-                    "matched_kw": ", ".join(list(dict.fromkeys(matched_targets))),
-                    "goods_items": goods_items[:20],
+                    "brands_detected": ", ".join(brands_found) if brands_found else kw_low.upper(),
+                    "matched_kw": kw_low,
+                    "goods_items": goods_items[:15],
                     "models_preview": "; ".join(models_found[:6]),
                     "detail_url": build_kqlcnt_url(item, code, notify_ver)
-                }
+                })
 
             if len(data_list) < SERVER_MAX_PAGE_SIZE:
+                reached_end_of_query = True
                 break
-            page_num += 1
-            time.sleep(0.35)
+            if isinstance(total_elements, int) and ((page_num + 1) * SERVER_MAX_PAGE_SIZE) >= total_elements:
+                reached_end_of_query = True
+                break
 
-    print(f"=== TỔNG KẾT QUÉT KQLCNT: {len(unique_matches)} GÓI TRÚNG THẦU KHỚP THIẾT BỊ / HÃNG ===")
-    return list(unique_matches.values())
+            page_num += 1
+            time.sleep(0.3)
+
+        # Cập nhật con trỏ phân trang cho từ khóa này
+        if not st["backfill_done"]:
+            if reached_end_of_query:
+                st["backfill_done"] = True
+                st["next_page"] = 0
+                st["last_inc_sync"] = NOW_VN.isoformat()
+                print(f"   [HOÀN TẤT LỊCH SỬ] Từ khóa '{kw_low}' đã quét xong toàn bộ dữ liệu từ 01/01/2024 đến nay!")
+            else:
+                # Lưu ý: Elasticsearch giới hạn deep pagination (tối đa ~10.000 bản ghi = 200 trang)
+                # Nếu trang >= 180, tự động lùi mốc to_date_cursor về ngày cũ nhất vừa quét để reset page về 0
+                if page_num >= 180 and oldest_pub_date_in_batch:
+                    st["to_date_cursor"] = oldest_pub_date_in_batch
+                    st["next_page"] = 0
+                else:
+                    st["next_page"] = page_num
+                print(f"   [LƯU VẾT] Từ khóa '{kw_low}' tạm dừng ở trang {st['next_page']}, sẽ chạy tiếp ở lần sau.")
+        else:
+            st["last_inc_sync"] = NOW_VN.isoformat()
+
+        st["total_saved"] = len(tab_existing_keys)
+        print(f"   => Thu được {len(results_by_tab[tab_name])} bản ghi MỚI cho tab '{tab_name}'.")
+
+    return results_by_tab
 
 # ==============================================================================
-# 7. TỰ ĐỘNG XẾP HẠNG MODEL GEMINI CHỐNG 503 & PHÂN TÍCH DỮ LIỆU TRÚNG THẦU
+# 6. TỰ ĐỘNG XẾP HẠNG MODEL GEMINI CHỐNG 503 & PHÂN TÍCH TỪNG TAB
 # ==============================================================================
 _CACHED_GEMINI_MODELS = None
 
@@ -667,7 +725,7 @@ def get_prioritized_gemini_models(client):
     _CACHED_GEMINI_MODELS = preferred_order
     return _CACHED_GEMINI_MODELS
 
-def analyze_with_gemini(candidates):
+def analyze_batch_items(candidates):
     global current_key_index
     if not candidates or not GEMINI_API_KEYS:
         return candidates
@@ -684,11 +742,11 @@ def analyze_with_gemini(candidates):
     for i in range(0, len(candidates), batch_size):
         batch = candidates[i:i + batch_size]
         prompt = f"""
-Bạn là chuyên gia phân tích dữ liệu tình báo thị trường Thiết bị Y tế (Market Intelligence).
+Bạn là chuyên gia phân tích tình báo thị trường Thiết bị Y tế (Market Intelligence).
 Hãy phân tích danh sách Kết quả lựa chọn nhà thầu (KQLCNT) dưới đây:
 1. Giữ nguyên toàn bộ các trường dữ liệu gốc của từng gói thầu.
 2. Thêm trường boolean "is_medical_relevant": đặt true nếu đây là gói mua sắm/sửa chữa thiết bị y tế thật sự; đặt false nếu là vật tư tiêu hao thuần túy hoặc ngoài ngành y tế.
-3. Trong trường "reason", tóm tắt súc tích theo cấu trúc:
+3. Trong trường "reason", tóm tắt ngắn gọn theo cấu trúc:
    - Thiết bị chính & Số lượng: ...
    - Hãng / Model / Xuất xứ (nếu có trong goods_items): ...
    - Nhà thầu trúng thầu & Giá trúng thầu: ...
@@ -735,65 +793,86 @@ Dữ liệu:
                 break
 
         analyzed.extend(success_batch if success_batch is not None else batch)
-        time.sleep(0.8)
+        time.sleep(0.6)
 
     return analyzed
 
 # ==============================================================================
-# 8. GỬI EMAIL BÁO CÁO KQLCNT THIẾT BỊ & HÃNG SẢN XUẤT
+# 7. GỬI EMAIL BÁO CÁO TỔNG HỢP THEO TỪNG TAB TỪ KHÓA & TIẾN ĐỘ LỊCH SỬ
 # ==============================================================================
-def send_email_report(matched_list):
+def send_email_report(results_by_tab, state_map):
     if not RECEIVER_EMAIL or not SENDER_EMAIL or not SENDER_PASSWORD:
         return
 
     receiver_list = [e.strip() for e in RECEIVER_EMAIL.replace("\n", "").split(",") if e.strip()]
-    matched_sorted = sorted(matched_list, key=lambda x: x.get("province", ""))
-    subject = f"[KQLCNT Thiết Bị & Hãng SX] Phát hiện {len(matched_sorted)} gói trúng thầu ({START_TIME.strftime('%d/%m')} - {TODAY_STR})"
+    total_new = sum(len(v) for v in results_by_tab.values())
 
-    if not matched_sorted:
-        html_body = f"""
-        <div style="font-family: Arial, sans-serif; padding: 20px;">
-            <h3 style="color: #0275d8;">BÁO CÁO KẾT QUẢ TRÚNG THẦU THIẾT BỊ Y TẾ</h3>
-            <p>Từ <b>{START_TIME.strftime('%H:%M %d/%m/%Y')}</b> đến <b>{TODAY_STR}</b> chưa ghi nhận KQLCNT mới khớp danh mục thiết bị/hãng theo dõi.</p>
-        </div>
+    # Bảng tiến độ quét lịch sử từ 01/01/2024
+    progress_rows = ""
+    for kw_low, st in state_map.items():
+        status_badge = (
+            "<span style='color:#2e7d32; font-weight:bold;'>Đã xong lịch sử (Cập nhật mới)</span>"
+            if st.get("backfill_done")
+            else f"<span style='color:#d9534f;'>Đang quét tiếp (Trang {st.get('next_page', 0)} | Mốc {st.get('to_date_cursor', '')[:10]})</span>"
+        )
+        new_cnt = len(results_by_tab.get(st.get("tab_name", ""), []))
+        progress_rows += f"""
+        <tr>
+            <td><b>{st.get('tab_name')}</b></td>
+            <td align="center">+{new_cnt}</td>
+            <td align="center"><b>{st.get('total_saved', 0)}</b></td>
+            <td>{status_badge}</td>
+        </tr>
         """
-    else:
+
+    subject = f"[KQLCNT Toàn Quốc] +{total_new} gói trúng thầu mới ({TODAY_STR})"
+
+    detail_sections = ""
+    for tab_name, items in results_by_tab.items():
+        if not items:
+            continue
         rows = ""
-        for idx, item in enumerate(matched_sorted, 1):
+        for idx, item in enumerate(items[:30], 1):
             reason = item.get("reason") or item.get("models_preview") or "Xem chi tiết trên Cổng MSC"
             rows += f"""
             <tr>
                 <td align="center">{idx}</td>
-                <td><b>{item.get('code')}</b><br><small>QĐ: {item.get('decision_no') or 'N/A'}</small><br><small style="color:#666;">{item.get('result_date')}</small></td>
-                <td><b>{item.get('title')}</b><br><small style="color:#0275d8;">{item.get('models_preview')}</small></td>
-                <td><b>{item.get('investor')}</b><br><span style="color:#d9534f;">({item.get('province')})</span></td>
+                <td><b>{item.get('code')}</b><br><small>{item.get('result_date')}</small></td>
+                <td><b>{item.get('title')}</b></td>
+                <td>{item.get('investor')}<br><b style="color:#d9534f;">({item.get('province')})</b></td>
                 <td><b style="color:#2e7d32;">{item.get('winner_name')}</b></td>
-                <td align="right"><b style="color:#d9534f;">{item.get('win_price')}</b><br><small>Giá gói: {item.get('pkg_price')}</small></td>
-                <td align="center"><span style="background:#ffffcc; padding:3px 6px;">{item.get('brands_detected')}</span></td>
+                <td align="right"><b style="color:#d9534f;">{item.get('win_price')}</b></td>
                 <td><small>{reason}</small></td>
-                <td align="center"><a href="{item.get('detail_url')}" target="_blank">Xem KQ</a></td>
+                <td align="center"><a href="{item.get('detail_url')}" target="_blank">Xem</a></td>
             </tr>
             """
-        html_body = f"""
-        <div style="font-family: Arial, sans-serif; padding: 20px;">
-            <h2 style="color: #2e7d32;">BÁO CÁO KẾT QUẢ LỰA CHỌN NHÀ THẦU (THEO THIẾT BỊ & HÃNG)</h2>
-            <p>Khung thời gian quét: <b>{START_TIME.strftime('%H:%M %d/%m/%Y')}</b> &rarr; <b>{TODAY_STR}</b> | Tổng số: <b>{len(matched_sorted)}</b> gói trúng thầu.</p>
-            <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; border-color: #ddd; font-size: 13px;">
-                <tr style="background-color: #e8f5e9;">
-                    <th>STT</th>
-                    <th>Mã TBMT / Số QĐ</th>
-                    <th>Tên Gói Thầu & Model/Hãng</th>
-                    <th>Chủ Đầu Tư & Tỉnh</th>
-                    <th>Nhà Thầu Trúng Thầu</th>
-                    <th>Giá Trúng Thầu</th>
-                    <th>Hãng / Từ Khóa</th>
-                    <th>Phân Tích AI</th>
-                    <th>Link</th>
-                </tr>
-                {rows}
-            </table>
-        </div>
+        more_note = f"<p><i>... và {len(items) - 30} bản ghi khác đã được ghi đầy đủ vào tab <b>{tab_name}</b> trên Google Sheet.</i></p>" if len(items) > 30 else ""
+        detail_sections += f"""
+        <h3 style="color:#0275d8; margin-top:20px;">Tab Google Sheet: [{tab_name}] (+{len(items)} gói mới)</h3>
+        <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse; width: 100%; border-color: #ddd; font-size: 12px;">
+            <tr style="background-color: #f1f8ff;">
+                <th>STT</th><th>Mã TBMT</th><th>Tên Gói Thầu</th><th>Chủ Đầu Tư & Tỉnh</th>
+                <th>Nhà Thầu Trúng</th><th>Giá Trúng</th><th>Phân Tích AI</th><th>Link</th>
+            </tr>
+            {rows}
+        </table>
+        {more_note}
         """
+
+    html_body = f"""
+    <div style="font-family: Arial, sans-serif; padding: 20px;">
+        <h2 style="color: #2e7d32;">BÁO CÁO QUÉT KQLCNT TOÀN QUỐC THEO TỪ KHÓA</h2>
+        <p>Thời điểm chạy: <b>{TODAY_STR}</b> | Tổng bản ghi mới thu thập trong phiên: <b>{total_new}</b></p>
+        <h4>Tiến độ thu thập dữ liệu lịch sử (01/01/2024 &rarr; nay) theo từng Tab:</h4>
+        <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse; width: 100%; max-width: 750px; border-color: #ddd; font-size: 13px;">
+            <tr style="background-color: #e8f5e9;">
+                <th>Tên Tab (Từ Khóa)</th><th>Mới Phiên Này</th><th>Tổng Đã Lưu</th><th>Trạng Thái Thu Thập</th>
+            </tr>
+            {progress_rows}
+        </table>
+        {detail_sections}
+    </div>
+    """
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -804,27 +883,35 @@ def send_email_report(matched_list):
         with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
             server.login(SENDER_EMAIL, SENDER_PASSWORD)
             server.sendmail(SENDER_EMAIL, receiver_list, msg.as_string())
-        print(f"[SUCCESS] Đã gửi báo cáo KQLCNT ({len(matched_sorted)} gói) tới: {', '.join(receiver_list)}")
+        print(f"[SUCCESS] Đã gửi email báo cáo tiến độ & kết quả (+{total_new} gói).")
     except Exception as e:
         print(f"[LỖI GỬI EMAIL] {e}")
 
 def main():
-    print(f"=== CRAWL & DEEP-SCAN KQLCNT THIẾT BỊ & HÃNG SX ({START_TIME.strftime('%H:%M %d/%m/%Y')} -> {TODAY_STR}) ===")
+    sh = connect_gsheet_client()
+    state_map, existing_keys_by_tab = load_crawl_state_and_existing_keys(sh)
+
     driver = init_driver()
     try:
-        matched_list = fetch_kqlcnt_results(driver)
-        existing_keys = get_existing_keys_from_gsheet()
-        if existing_keys:
-            matched_list = [
-                m for m in matched_list
-                if f"{m.get('code', '')}-{m.get('notify_ver', '00')}" not in existing_keys
-            ]
-            print(f"-> Sau khi đối chiếu chống trùng với Google Sheet: còn {len(matched_list)} KQLCNT mới.")
+        raw_results_by_tab = fetch_kqlcnt_by_keyword_with_checkpoint(driver, state_map, existing_keys_by_tab)
 
-        final_matches = analyze_with_gemini(matched_list)
+        final_results_by_tab = {}
+        for tab_name, items in raw_results_by_tab.items():
+            if items:
+                print(f"-> Đang phân tích AI cho tab '{tab_name}' ({len(items)} gói mới)...")
+                final_results_by_tab[tab_name] = analyze_batch_items(items)
+            else:
+                final_results_by_tab[tab_name] = []
+
+        # Xuất dữ liệu ra JSON để Bước 2 ghi vào từng tab Google Sheet
         with open("latest_results.json", "w", encoding="utf-8") as f:
-            json.dump(final_matches, f, ensure_ascii=False, indent=2)
-        send_email_report(final_matches)
+            json.dump(final_results_by_tab, f, ensure_ascii=False, indent=2)
+
+        # Lưu con trỏ tiến độ vào tab _CRAWL_STATE
+        save_crawl_state(sh, state_map)
+
+        # Gửi email tổng hợp
+        send_email_report(final_results_by_tab, state_map)
     finally:
         driver.quit()
 
