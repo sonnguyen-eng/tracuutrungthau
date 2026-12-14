@@ -35,12 +35,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Chạy BOT KQLCNT (Quét từ 01/01/2024, Lọc Thiết Bị Mới, Lưu Từng Từ Khóa & Gửi Email)
+      - name: Chạy BOT KQLCNT (Quét từ 01/01/2024, Lọc Thiết Bị Mới & Lưu Từng Từ Khóa)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
-          SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
-          RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GSHEET_ID: ${{ secrets.GSHEET_ID }}
           GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
