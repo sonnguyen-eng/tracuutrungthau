@@ -35,7 +35,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Chạy BOT KQLCNT (Bước 1 - Quét Lịch Sử / Cập Nhật Mới, Phân Tích AI & Gửi Email)
+      - name: Chạy BOT KQLCNT (Quét từ 01/01/2024, Lọc Thiết Bị Mới, Lưu Từng Từ Khóa & Gửi Email)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
@@ -47,7 +47,7 @@ jobs:
           TARGET_BRANDS_DEVICES: ${{ secrets.TARGET_BRANDS_DEVICES }}
         run: python main_bot.py
 
-      - name: Đồng bộ dữ liệu từng từ khóa lên Google Sheets (Bước 2)
+      - name: Đồng bộ bổ sung nếu còn dữ liệu trong latest_results.json
         if: always()
         env:
           GSHEET_ID: ${{ secrets.GSHEET_ID }}
