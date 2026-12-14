@@ -1,4 +1,4 @@
-name: Auto Crawl KQLCNT Thiet Bi & Hang San Xuat
+name: Auto Crawl KQLCNT Toan Quoc & Lich Su 2024
 
 on:
   schedule:
@@ -35,35 +35,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Lấy mốc thời gian lần chạy tự động thành công gần nhất
-        id: get_last_run
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            LAST_RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/auto_run.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty')
-          else
-            LAST_RUN=""
-          fi
-          echo "last_run=$LAST_RUN" >> $GITHUB_OUTPUT
-          echo "Chế độ: ${{ github.event_name }} | Mốc lịch chạy gần nhất: $LAST_RUN"
-
-      - name: Chạy BOT KQLCNT (Bước 1 - Quét Trúng Thầu, Bóc Tách Hãng/Model, Phân Tích AI & Gửi Email)
+      - name: Chạy BOT KQLCNT (Bước 1 - Quét Lịch Sử / Cập Nhật Mới, Phân Tích AI & Gửi Email)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
           SENDER_PASSWORD: ${{ secrets.SENDER_PASSWORD }}
           RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
-          LAST_RUN_TIMESTAMP: ${{ steps.get_last_run.outputs.last_run }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GSHEET_ID: ${{ secrets.GSHEET_ID }}
           GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
           TARGET_BRANDS_DEVICES: ${{ secrets.TARGET_BRANDS_DEVICES }}
         run: python main_bot.py
 
-      - name: Đồng bộ dữ liệu trúng thầu lên Google Sheets (Bước 2 - Tab KQLCNT)
+      - name: Đồng bộ dữ liệu từng từ khóa lên Google Sheets (Bước 2)
         if: always()
         env:
           GSHEET_ID: ${{ secrets.GSHEET_ID }}
           GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
-        run: python sync_to_gsheet.py KQLCNT
+        run: python sync_to_gsheet.py
