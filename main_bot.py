@@ -50,7 +50,11 @@ PRODUCT_GROUPS = {
 # False = Mỗi từ khóa tạo 1 tab Google Sheet riêng
 SHEET_PER_GROUP = True
 
-# Cho phép ghi đè thêm danh sách từ khóa qua GitHub Secret TARGET_BRANDS_DEVICES (nếu cần)
+# True = Trong danh mục hàng hóa của gói thầu nhiều thiết bị, chỉ giữ mặt hàng khớp đúng kw_low
+# False = Chấp nhận mặt hàng khớp kw_low hoặc các từ khóa khác trong cùng PRODUCT_GROUPS[group]
+ONLY_EXACT_KW_IN_ITEM = False
+
+# Cho phép bổ sung thêm từ khóa qua GitHub Secret TARGET_BRANDS_DEVICES (cách nhau dấu phẩy)
 CUSTOM_KEYWORDS_ENV = os.environ.get("TARGET_BRANDS_DEVICES", "").strip()
 if CUSTOM_KEYWORDS_ENV:
     extra_kws = [x.strip().lower() for x in CUSTOM_KEYWORDS_ENV.split(",") if x.strip()]
@@ -262,7 +266,7 @@ def extract_province_nationwide(item):
                     provs.append(p)
     return ", ".join(list(dict.fromkeys(provs))) if provs else "Toàn quốc"
 
-def is_pure_new_equipment_purchase(title: str, bid_field: str, goods_items: list) -> bool:
+def is_pure_new_equipment_purchase(title: str, bid_field: str, target_goods_items: list) -> bool:
     t_low = (title or "").lower().strip()
     bf = (bid_field or "").strip().upper()
 
@@ -272,16 +276,16 @@ def is_pure_new_equipment_purchase(title: str, bid_field: str, goods_items: list
         return False
     if any(k in t_low for k in NON_NEW_DEVICE_KEYWORDS):
         return False
-    if goods_items:
-        goods_names = " ".join((g.get("ten_thiet_bi") or "").lower() for g in goods_items)
+    if target_goods_items:
+        goods_names = " ".join((g.get("ten_thiet_bi") or "").lower() for g in target_goods_items)
         if any(k in goods_names for k in ["sửa chữa", "thay thế linh kiện", "phụ kiện thay thế", "bảo trì", "bảo dưỡng"]):
             return False
     return True
 
 def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, notify_ver="00"):
     """
-    Gọi đúng endpoint /services/expose/contractor-input-result/get (đã xác nhận từ file PDF)
-    để lấy Số QĐ, Nhà thầu trúng thầu, Giá trúng thầu và danh mục hàng hóa (tên, model, hãng, xuất xứ).
+    Gọi endpoint /services/expose/contractor-input-result/get để lấy Số QĐ,
+    Nhà thầu trúng thầu, Giá trúng thầu và danh mục hàng hóa (tên, model, hãng, xuất xứ).
     """
     js_get_result = """
     var callback = arguments[arguments.length - 1];
@@ -324,11 +328,9 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
                 if not isinstance(lot, dict):
                     continue
 
-                # Lấy nhà thầu trúng thầu & giá trúng thầu
                 for c in (lot.get("contractorList") or []):
                     if not isinstance(c, dict):
                         continue
-                    # bidResult == 1 là nhà thầu trúng thầu (hoặc lấy tất cả nếu không có cờ)
                     if c.get("bidResult") in [1, "1", None]:
                         v_name = str(c.get("ventureName") or "").strip()
                         o_name = str(c.get("orgFullname") or "").strip()
@@ -339,7 +341,6 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
                         if w_p:
                             win_prices.append(format_currency(w_p))
 
-                # Bóc tách bảng hàng hóa trúng thầu từ chuỗi JSON goodsList
                 raw_goods = lot.get("goodsList")
                 if raw_goods:
                     try:
@@ -512,6 +513,9 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
             max_pages = 5
             print(f"\n-> [{grp_name} | Tab: {tab_name}] Từ khóa '{kw_low}' | CẬP NHẬT MỚI ({from_iso[:16]} -> {to_iso[:16]})")
 
+        group_kws = [k.strip().lower() for k in PRODUCT_GROUPS.get(grp_name, [])] if SHEET_PER_GROUP else []
+        active_item_kws = [kw_low] if ONLY_EXACT_KW_IN_ITEM else list(dict.fromkeys([kw_low] + group_kws))
+
         pages_done = 0
         reached_end = False
         oldest_kqlcnt_date = None
@@ -563,7 +567,6 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
                 bid_field = str(item.get("bidField") or "").strip()
                 input_res_id = str(item.get("inputResultId") or "").strip()
 
-                # Lấy nhà thầu trúng & giá trúng trực tiếp từ kết quả search trước, sau đó deep-scan chi tiết
                 search_winners = item.get("winningContractorName") or item.get("contractorName") or []
                 if isinstance(search_winners, str):
                     search_winners = [search_winners]
@@ -574,12 +577,21 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
                     driver, input_res_id, notify_id, code, notify_ver
                 )
 
-                # Chốt chặn: CHỈ lấy gói mua sắm thiết bị mới, loại bỏ sửa chữa / thay thế linh kiện / bảo trì / phụ kiện
-                if not is_pure_new_equipment_purchase(title, bid_field, goods_items):
-                    continue
+                # Chỉ giữ đúng các danh mục thiết bị trong gói có chứa từ khóa/nhóm
+                matched_goods_items = []
+                for g in goods_items:
+                    item_text = f"{g.get('ten_thiet_bi', '')} {g.get('model', '')} {g.get('hang_sx', '')}".lower()
+                    if any(k in item_text for k in active_item_kws):
+                        matched_goods_items.append(g)
 
-                goods_text = json.dumps(goods_items, ensure_ascii=False).lower()
-                if kw_low not in f"{title} {goods_text}".lower():
+                if goods_items:
+                    if not matched_goods_items:
+                        continue
+                else:
+                    if not any(k in title.lower() for k in active_item_kws):
+                        continue
+
+                if not is_pure_new_equipment_purchase(title, bid_field, matched_goods_items):
                     continue
 
                 tab_existing.add(u_key)
@@ -587,10 +599,10 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
                 final_winners = deep_winners or [str(x).strip() for x in search_winners if str(x).strip()]
                 final_win_prices = deep_prices or ([search_win_price] if search_win_price != "Chưa công khai" else [])
 
-                brands = list(dict.fromkeys([g["hang_sx"] for g in goods_items if g.get("hang_sx")]))
+                brands = list(dict.fromkeys([g["hang_sx"] for g in matched_goods_items if g.get("hang_sx")]))
                 models_info = list(dict.fromkeys([
                     f"{g['ten_thiet_bi']} | Model: {g['model'] or '-'} | Hãng: {g['hang_sx'] or '-'} | XX: {g['xuat_xu'] or '-'} | SL: {g['so_luong'] or '-'}"
-                    for g in goods_items
+                    for g in matched_goods_items
                 ]))
 
                 results_by_tab[tab_name].append({
@@ -608,7 +620,8 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
                     "winner_name": "; ".join(final_winners) if final_winners else "Xem chi tiết",
                     "win_price": "; ".join(final_win_prices) if final_win_prices else pkg_price,
                     "brands_detected": ", ".join(brands) if brands else kw_low.upper(),
-                    "models_detail": "\n".join(models_info[:8]),
+                    "models_detail": "\n".join(models_info),
+                    "matched_goods_items": matched_goods_items[:15],
                     "detail_url": build_kqlcnt_url(item, code, notify_ver)
                 })
 
@@ -618,7 +631,6 @@ def fetch_kqlcnt_data(driver, state_map, existing_keys_by_tab, all_pairs):
             page_num += 1
             time.sleep(0.3)
 
-        # Cập nhật checkpoint để lần chạy sau tiếp tục đúng chỗ đang dừng
         if not st["backfill_done"]:
             if reached_end:
                 st["backfill_done"] = True
@@ -694,7 +706,7 @@ Bạn là chuyên gia thẩm định kết quả trúng thầu thiết bị y t�
 Hãy kiểm tra từng gói thầu trong danh sách:
 1. Giữ nguyên mọi trường gốc.
 2. Thêm trường boolean "is_new_equipment": đặt false nếu là sửa chữa, thay thế linh kiện, bảo trì, bảo dưỡng, phụ kiện, vật tư tiêu hao hoặc ngoài y tế; đặt true nếu là mua sắm/cung cấp thiết bị y tế mới.
-3. Thêm trường "reason": tóm tắt 1-2 câu về thiết bị trúng thầu, model/hãng/xuất xứ, nhà thầu trúng và giá trúng thầu.
+3. Thêm trường "reason": CHỈ tóm tắt các thiết bị nằm trong "matched_goods_items" (khớp từ khóa/nhóm), bỏ qua các mặt hàng khác không liên quan trong cùng gói thầu. Nêu rõ tên thiết bị, model/hãng/xuất xứ/số lượng, nhà thầu trúng và giá trúng thầu.
 4. Trả về đúng mảng JSON thuần túy (không markdown).
 
 Danh sách:
@@ -783,7 +795,7 @@ def send_email_report(results_by_tab, state_map):
         <h3 style="color:#0275d8;">Tab: {tab_name} (+{len(rows_data)} gói thiết bị mới)</h3>
         <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12px;">
             <tr style="background:#eef6ff;">
-                <th>STT</th><th>Mã TBMT</th><th>Tên Gói & Hàng Hóa</th><th>Chủ Đầu Tư</th>
+                <th>STT</th><th>Mã TBMT</th><th>Tên Gói & Thiết Bị Khớp</th><th>Chủ Đầu Tư</th>
                 <th>Nhà Thầu Trúng</th><th>Giá Trúng</th><th>Tóm Tắt</th><th>Link</th>
             </tr>
             {tr_html}
