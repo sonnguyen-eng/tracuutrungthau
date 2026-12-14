@@ -3,10 +3,7 @@ import re
 import time
 import json
 import random
-import smtplib
 from datetime import datetime, timedelta, timezone
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -85,16 +82,12 @@ EXCLUDE_NON_MEDICAL_PATTERNS = [
 # Mốc bắt đầu thu thập lịch sử: 01/01/2024
 HISTORICAL_START_ISO = "2024-01-01T00:00:00.000"
 SERVER_MAX_PAGE_SIZE = 50
-# Đặt 2 trang / từ khóa / lần chạy để chạy nhanh gọn trong giới hạn 30 phút của GitHub Actions
+# Số trang tối đa cho mỗi từ khóa trong 1 lần chạy để chạy nhanh gọn trong giới hạn 30 phút
 MAX_PAGES_PER_KW_PER_RUN = 2
 
 RAW_GEMINI_KEYS = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_KEYS = [k.strip() for k in RAW_GEMINI_KEYS.split(",") if k.strip()]
 current_key_index = 0
-
-SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "").strip()
-SENDER_PASSWORD = os.environ.get("SENDER_PASSWORD", "").strip()
-RECEIVER_EMAIL = os.environ.get("RECEIVER_EMAIL", "").strip() or SENDER_EMAIL
 
 TZ_VN = timezone(timedelta(hours=7))
 NOW_VN = datetime.now(TZ_VN)
@@ -495,7 +488,7 @@ def refresh_session_token(driver, kw_hint="nội soi"):
     return get_latest_token_from_perf(driver)
 
 # ==============================================================================
-# 4. PHÂN TÍCH AI & GỬI EMAIL
+# 4. PHÂN TÍCH AI
 # ==============================================================================
 _CACHED_GEMINI_MODELS = None
 
@@ -592,83 +585,6 @@ Danh sách:
         out.extend(done_batch if done_batch is not None else batch)
         time.sleep(0.6)
     return out
-
-def send_email_report(results_by_tab, state_map):
-    if not RECEIVER_EMAIL or not SENDER_EMAIL or not SENDER_PASSWORD:
-        return
-    receivers = [e.strip() for e in RECEIVER_EMAIL.replace("\n", "").split(",") if e.strip()]
-    total_new = sum(len(v) for v in results_by_tab.values())
-
-    state_rows = ""
-    for kw_l, st in state_map.items():
-        status_txt = (
-            "<span style='color:#2e7d32;font-weight:bold;'>Xong lịch sử (Đang theo dõi mới)</span>"
-            if st.get("backfill_done")
-            else f"<span style='color:#d9534f;'>Đang quét tiếp (Trang {st.get('next_page', 0)} | Mốc {st.get('to_date_cursor', '')[:10]})</span>"
-        )
-        state_rows += f"""
-        <tr>
-            <td>{kw_l}</td>
-            <td><b>{st.get('tab_name')}</b></td>
-            <td align="center"><b>{st.get('total_saved', 0)}</b></td>
-            <td>{status_txt}</td>
-        </tr>
-        """
-
-    sections = ""
-    for tab_name, rows_data in results_by_tab.items():
-        if not rows_data:
-            continue
-        tr_html = ""
-        for idx, r in enumerate(rows_data[:25], 1):
-            tr_html += f"""
-            <tr>
-                <td align="center">{idx}</td>
-                <td><b>{r.get('code')}</b><br><small>{r.get('result_date')}</small></td>
-                <td><b>{r.get('title')}</b><br><small style="color:#0275d8;white-space:pre-line;">{r.get('models_detail')}</small></td>
-                <td>{r.get('investor')}<br><b>({r.get('province')})</b></td>
-                <td><b style="color:#2e7d32;">{r.get('winner_name')}</b></td>
-                <td align="right"><b style="color:#d9534f;">{r.get('win_price')}</b></td>
-                <td><small>{r.get('reason') or ''}</small></td>
-                <td align="center"><a href="{r.get('detail_url')}" target="_blank">Xem</a></td>
-            </tr>
-            """
-        sections += f"""
-        <h3 style="color:#0275d8;">Tab: {tab_name} (+{len(rows_data)} gói thiết bị mới)</h3>
-        <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:12px;">
-            <tr style="background:#eef6ff;">
-                <th>STT</th><th>Mã TBMT</th><th>Tên Gói & Thiết Bị Khớp</th><th>Chủ Đầu Tư</th>
-                <th>Nhà Thầu Trúng</th><th>Giá Trúng</th><th>Tóm Tắt</th><th>Link</th>
-            </tr>
-            {tr_html}
-        </table>
-        """
-
-    html = f"""
-    <div style="font-family:Arial,sans-serif;padding:18px;">
-        <h2 style="color:#2e7d32;">BÁO CÁO KQLCNT THIẾT BỊ MỚI TOÀN QUỐC (+{total_new} GÓI)</h2>
-        <p>Thời gian chạy: <b>{TODAY_STR}</b></p>
-        <h4>Tiến độ lưu vết (từ 01/01/2024):</h4>
-        <table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
-            <tr style="background:#e8f5e9;"><th>Từ Khóa</th><th>Tab GS</th><th>Đã Lưu</th><th>Trạng Thái</th></tr>
-            {state_rows}
-        </table>
-        {sections}
-    </div>
-    """
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"[KQLCNT Thiết Bị Mới] +{total_new} gói ({TODAY_STR})"
-    msg["From"] = SENDER_EMAIL
-    msg["To"] = ", ".join(receivers)
-    msg.attach(MIMEText(html, "html"))
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as srv:
-            srv.login(SENDER_EMAIL, SENDER_PASSWORD)
-            srv.sendmail(SENDER_EMAIL, receivers, msg.as_string())
-        print("[SUCCESS] Đã gửi email báo cáo.")
-    except Exception as e:
-        print(f"[LỖI GỬI EMAIL] {e}")
 
 # ==============================================================================
 # 5. MAIN: LƯU _CRAWL_STATE VÀ GHI GOOGLE SHEET NGAY SAU MỖI TỪ KHÓA
@@ -911,8 +827,6 @@ def main():
 
         with open("latest_results.json", "w", encoding="utf-8") as f:
             json.dump(final_by_tab, f, ensure_ascii=False, indent=2)
-
-        send_email_report(final_by_tab, state_map)
     finally:
         driver.quit()
 
