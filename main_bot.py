@@ -20,16 +20,15 @@ from webdriver_manager.chrome import ChromeDriverManager
 # ==============================================================================
 PRODUCT_GROUPS = {
     "Nội soi": [
-        "hệ thống nội soi",
         "nội soi tiêu hóa",
         "nội soi dạ dày",
         "nội soi đại tràng",
         "nội soi khí phế quản",
         "nội soi tai mũi họng",
-        "nội soi phẫu thuật",
         "ống soi mềm",
-        "ống soi cứng",
-        "bộ xử lý hình ảnh nội soi",
+        "Nội soi mật tụy ngược dòng",
+        "Nội soi ERCP",
+        "Nội soi mềm",
     ],
     "Cộng hưởng từ MRI": [
         "máy chụp cộng hưởng từ",
@@ -43,6 +42,12 @@ PRODUCT_GROUPS = {
         "hệ thống chụp cắt lớp vi tính",
         "cắt lớp vi tính",
         "ct scanner",
+    ],
+     "Bơm tiêm truyền dịch": [
+        "Bơm tiêm điện",
+        "Máy truyền dịch",
+        "Bơm tiêm TCI",
+        "Bơm tiêm giảm đau",
     ],
 }
 
