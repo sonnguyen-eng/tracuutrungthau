@@ -13,7 +13,7 @@ from selenium.webdriver.common.keys import Keys
 from webdriver_manager.chrome import ChromeDriverManager
 
 # ==============================================================================
-# 1. CẤU HÌNH NHÓM SẢN PHẨM (BẠN TỰ THÊM/SỬA NHÓM & TỪ KHÓA TẠI ĐÂY)
+# 1. CẤU HÌNH NHÓM SẢN PHẨM MẶC ĐỊNH & ĐỌC TỪ TAB '_KEYWORD_CONFIG'
 # ==============================================================================
 PRODUCT_GROUPS = {
     "Nội soi": [
@@ -22,17 +22,18 @@ PRODUCT_GROUPS = {
         "nội soi dạ dày",
         "nội soi đại tràng",
         "nội soi khí phế quản",
+        "Nội soi mật tụy ngược dòng",
+        "Nội soi ERCP",
         "nội soi phẫu thuật",
         "ống soi mềm",
-        "ống soi cứng",
-        "bộ xử lý hình ảnh nội soi",
-    ],
+      ],
     "Cộng hưởng từ MRI": [
         "máy chụp cộng hưởng từ",
         "hệ thống chụp cộng hưởng từ",
         "cộng hưởng từ",
         "máy mri",
         "hệ thống mri",
+        "MRI",
     ],
     "Cắt lớp vi tính CT": [
         "máy chụp cắt lớp vi tính",
@@ -40,6 +41,17 @@ PRODUCT_GROUPS = {
         "cắt lớp vi tính",
         "ct scanner",
     ],
+     "Bơm tiêm điện": [
+        "máy bơm tiêm điện",
+        "máy truyền dịch",
+        "bơm tiêm điện",
+        "Bơm tiêm giảm đau",
+    ],
+     "Máy gây mê": [
+        "máy gây mê",
+        "máy mê",
+        "gây mê giúp thở",
+     ],
 }
 
 # True = Gom các từ khóa cùng 1 nhóm vào 1 tab Google Sheet (VD: "Nội Soi", "Cộng Hưởng Từ Mri")
@@ -50,15 +62,14 @@ SHEET_PER_GROUP = True
 # False = Chấp nhận mặt hàng khớp kw_low hoặc các từ khóa khác trong cùng PRODUCT_GROUPS[group]
 ONLY_EXACT_KW_IN_ITEM = False
 
-# Cho phép bổ sung thêm từ khóa qua GitHub Secret TARGET_BRANDS_DEVICES (cách nhau dấu phẩy)
-CUSTOM_KEYWORDS_ENV = os.environ.get("TARGET_BRANDS_DEVICES", "").strip()
-if CUSTOM_KEYWORDS_ENV:
-    extra_kws = [x.strip().lower() for x in CUSTOM_KEYWORDS_ENV.split(",") if x.strip()]
-    if extra_kws:
-        PRODUCT_GROUPS.setdefault("Tùy chỉnh", [])
-        for ek in extra_kws:
-            if ek not in PRODUCT_GROUPS["Tùy chỉnh"]:
-                PRODUCT_GROUPS["Tùy chỉnh"].append(ek)
+COMMON_MED_BRANDS = [
+    "olympus", "fujifilm", "fuji", "pentax", "karl storz", "richard wolf",
+    "siemens", "ge healthcare", "ge", "philips", "canon", "hitachi",
+    "mindray", "samsung", "draeger", "dräger", "hamilton", "resmed",
+    "medtronic", "boston scientific", "stryker", "johnson & johnson", "ethicon",
+    "b. braun", "bbraun", "fresenius", "baxter", "roche", "abbott", "beckman coulter",
+    "sysmex", "horiba", "biomérieux", "biomerieux", "zeiss", "leica", "topcon", "nidek"
+]
 
 NON_NEW_DEVICE_KEYWORDS = [
     "sửa chữa", "thay thế", "linh kiện", "phụ kiện",
@@ -66,7 +77,7 @@ NON_NEW_DEVICE_KEYWORDS = [
     "cải tạo", "nâng cấp phòng", "khắc phục sự cố",
     "coldhead", "đầu phát tia", "bóng x-quang", "bóng ct",
     "thuê máy", "cho thuê", "thuê thiết bị", "thuê hệ thống",
-    "vật tư tiêu hao", "hóa chất", "sinh phẩm", "nội soi tai mũi họng"
+    "vật tư tiêu hao", "hóa chất", "sinh phẩm"
 ]
 
 EXCLUDE_NON_MEDICAL_PATTERNS = [
@@ -75,7 +86,7 @@ EXCLUDE_NON_MEDICAL_PATTERNS = [
     "công viên", "nhà văn hóa", "trường tiểu học", "trường thcs", "trường thpt",
     "trụ sở văn phòng", "hệ thống chiếu sáng", "khám sức khỏe",
     "dịch vụ chụp x-quang", "xe lưu động", "ốp gạch", "sơn tường",
-    "vệ sinh công nghiệp", "giặt là", "cây xanh"
+    "vệ sinh công nghiệp", "giặt là", "cây xanh", "thẩm định giá"
 ]
 
 # Mốc bắt đầu thu thập lịch sử: 01/01/2024
@@ -97,7 +108,7 @@ BASE_DOMAIN = "muasamcong.mof.gov.vn"
 KQLCNT_HEADERS = [
     "Mã TBMT (Key)", "Nhóm Sản Phẩm", "Từ Khóa Khớp", "Số QĐ KQLCNT",
     "Ngày Công Bố KQ", "Tỉnh / TP", "Chủ Đầu Tư", "Tên Gói Thầu",
-    "Chi Tiết Thiết Bị / Model / Hãng / Xuất Xứ",
+    "Hãng Sản Xuất",
     "Nhà Thầu Trúng Thầu", "Giá Gói Thầu (VND)", "Giá Trúng Thầu (VND)",
     "Tóm Tắt AI", "Link KQLCNT", "Ghi Chú"
 ]
@@ -105,7 +116,7 @@ KQLCNT_HEADERS = [
 COMMA_LOCALE_PREFIXES = ("en_", "ja_", "ko_", "zh_", "th_", "ms_", "fil_", "hi_", "ar_", "he_")
 
 # ==============================================================================
-# 2. TÊN TAB, GOOGLE SHEET & QUẢN LÝ TRẠNG THÁI LƯU VẾT (TỪ 01/01/2024)
+# 2. TÊN TAB, GOOGLE SHEET, KHUNG NHẬP '_KEYWORD_CONFIG' & '_CRAWL_STATE'
 # ==============================================================================
 def sanitize_tab_name(raw_name: str) -> str:
     clean = re.sub(r'[\\/*?:\[\]]', " ", str(raw_name).strip())
@@ -114,6 +125,77 @@ def sanitize_tab_name(raw_name: str) -> str:
 
 def get_target_tab_for_keyword(group_name: str, kw: str) -> str:
     return sanitize_tab_name(group_name if SHEET_PER_GROUP else kw)
+
+def parse_keyword_cell(raw_cell: str) -> list:
+    if not raw_cell:
+        return []
+    parts = re.split(r"[;,\n]+", str(raw_cell))
+    cleaned = []
+    seen = set()
+    for p in parts:
+        kw = re.sub(r"\s+", " ", p.strip().lower())
+        if kw and kw not in seen:
+            seen.add(kw)
+            cleaned.append(kw)
+    return cleaned
+
+def load_product_groups_from_gsheet(sh, default_groups: dict) -> dict:
+    if not sh:
+        return {k: list(v) for k, v in default_groups.items()}
+
+    try:
+        ws_titles = {w.title: w for w in sh.worksheets()}
+        if "_KEYWORD_CONFIG" not in ws_titles:
+            ws_cfg = sh.add_worksheet(title="_KEYWORD_CONFIG", rows=200, cols=5)
+            seed_rows = [["GroupName", "Keywords", "Active", "Note"]]
+            for grp, kws in default_groups.items():
+                seed_rows.append([grp, "; ".join(kws), "YES", "Mặc định từ code"])
+            ws_cfg.update(values=seed_rows, range_name="A1", value_input_option="USER_ENTERED")
+            ws_cfg.format("A1:D1", {"textFormat": {"bold": True}})
+            print("-> Đã tạo khung nhập liệu '_KEYWORD_CONFIG' trên Google Sheet.")
+            return {k: list(v) for k, v in default_groups.items()}
+
+        rows = ws_titles["_KEYWORD_CONFIG"].get_all_values()
+        if len(rows) <= 1:
+            return {k: list(v) for k, v in default_groups.items()}
+
+        loaded_groups = {}
+        for r in rows[1:]:
+            if not r or not str(r[0]).strip():
+                continue
+            grp_name = re.sub(r"\s+", " ", str(r[0]).strip())
+            kw_cell = str(r[1]).strip() if len(r) > 1 else ""
+            active_val = str(r[2]).strip().upper() if len(r) > 2 and str(r[2]).strip() else "YES"
+
+            if active_val in ("NO", "FALSE", "0", "OFF", "TẮT"):
+                continue
+
+            kws = parse_keyword_cell(kw_cell)
+            if kws:
+                loaded_groups.setdefault(grp_name, [])
+                for k in kws:
+                    if k not in loaded_groups[grp_name]:
+                        loaded_groups[grp_name].append(k)
+
+        if loaded_groups:
+            print(f"-> Đã nạp {len(loaded_groups)} nhóm từ khóa từ tab '_KEYWORD_CONFIG'.")
+            return loaded_groups
+        return {k: list(v) for k, v in default_groups.items()}
+    except Exception as e:
+        print(f"[CẢNH BÁO ĐỌC _KEYWORD_CONFIG] {e} -> Dùng cấu hình mặc định.")
+        return {k: list(v) for k, v in default_groups.items()}
+
+def apply_custom_keywords_env(groups: dict) -> dict:
+    custom_env = os.environ.get("TARGET_BRANDS_DEVICES", "").strip()
+    if not custom_env:
+        return groups
+    extra_kws = parse_keyword_cell(custom_env)
+    if extra_kws:
+        groups.setdefault("Tùy chỉnh", [])
+        for ek in extra_kws:
+            if ek not in groups["Tùy chỉnh"]:
+                groups["Tùy chỉnh"].append(ek)
+    return groups
 
 def connect_gsheet_client():
     gsheet_id = os.environ.get("GSHEET_ID", "").strip()
@@ -187,7 +269,7 @@ def sync_single_tab_to_gsheet(sh, tab_name, records):
             r.get("province", ""),
             r.get("investor", ""),
             r.get("title", ""),
-            r.get("models_detail", ""),
+            r.get("manufacturer", ""),
             r.get("winner_name", ""),
             r.get("pkg_price", ""),
             r.get("win_price", ""),
@@ -202,12 +284,12 @@ def sync_single_tab_to_gsheet(sh, tab_name, records):
         print(f"   => [GSHEET] Đã ghi ngay +{len(new_rows)} dòng mới vào tab '{tab_name}'.")
     return len(new_rows)
 
-def load_state_and_existing_keys(sh):
+def load_state_and_existing_keys(sh, active_groups: dict):
     state_map = {}
     existing_keys_by_tab = {}
 
     all_pairs = []
-    for grp, kws in PRODUCT_GROUPS.items():
+    for grp, kws in active_groups.items():
         for kw in kws:
             all_pairs.append((kw.strip().lower(), grp, get_target_tab_for_keyword(grp, kw)))
 
@@ -332,6 +414,53 @@ def extract_province_nationwide(item):
                     provs.append(p)
     return ", ".join(list(dict.fromkeys(provs))) if provs else "Toàn quốc"
 
+def _extract_first_str(row: dict, keys: list) -> str:
+    for k in keys:
+        val = row.get(k)
+        if val is not None and str(val).strip() not in ("", "null", "None", "undefined"):
+            return str(val).strip()
+    return ""
+
+def _collect_table_rows_recursive(obj):
+    found = []
+    if isinstance(obj, dict):
+        if isinstance(obj.get("Table"), list):
+            for r in obj["Table"]:
+                if isinstance(r, dict):
+                    found.append(r)
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                found.extend(_collect_table_rows_recursive(v))
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, (dict, list)):
+                found.extend(_collect_table_rows_recursive(item))
+    return found
+
+def extract_manufacturer_text(matched_goods_items: list, goods_items: list, title: str) -> str:
+    # 1. Ưu tiên lấy hãng sản xuất từ các thiết bị khớp từ khóa/nhóm
+    brands = [g.get("hang_sx", "").strip() for g in matched_goods_items if g.get("hang_sx", "").strip()]
+    if brands:
+        return ", ".join(list(dict.fromkeys(brands)))
+
+    # 2. Nếu thiết bị khớp không có cột hãng riêng, lấy hãng từ toàn bộ bảng hàng hóa của gói nếu có
+    all_brands = [g.get("hang_sx", "").strip() for g in goods_items if g.get("hang_sx", "").strip()]
+    if all_brands:
+        return ", ".join(list(dict.fromkeys(all_brands)))
+
+    # 3. Dò tên hãng phổ biến trong tên thiết bị khớp hoặc tên gói thầu
+    combined_low = " ".join(
+        [g.get("ten_thiet_bi", "") for g in matched_goods_items] + [title or ""]
+    ).lower()
+    detected = []
+    for b in COMMON_MED_BRANDS:
+        if re.search(rf"\b{re.escape(b)}\b", combined_low):
+            detected.append(b.upper() if len(b) <= 3 else b.title())
+    if detected:
+        return ", ".join(list(dict.fromkeys(detected)))
+
+    return "Chưa công khai"
+
 def is_pure_new_equipment_purchase(title: str, bid_field: str, target_goods_items: list) -> bool:
     t_low = (title or "").lower().strip()
     bf = (bid_field or "").strip().upper()
@@ -355,19 +484,24 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
     var notifyId = arguments[1];
 
     async function fetchResult() {
-        let targetId = inputResultId || notifyId;
-        if (!targetId) { callback(null); return; }
-        try {
-            let r = await fetch('/o/egp-portal-contractor-selection-v2/services/expose/contractor-input-result/get', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*' },
-                body: JSON.stringify({ id: targetId })
-            });
-            if (r.ok) {
-                callback(await r.json());
-                return;
-            }
-        } catch (e) {}
+        let ids = [];
+        if (inputResultId) ids.push(inputResultId);
+        if (notifyId && notifyId !== inputResultId) ids.push(notifyId);
+        if (ids.length === 0) { callback(null); return; }
+
+        for (let targetId of ids) {
+            try {
+                let r = await fetch('/o/egp-portal-contractor-selection-v2/services/expose/contractor-input-result/get', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/plain, */*' },
+                    body: JSON.stringify({ id: targetId })
+                });
+                if (r.ok) {
+                    let j = await r.json();
+                    if (j) { callback(j); return; }
+                }
+            } catch (e) {}
+        }
         callback(null);
     }
     fetchResult();
@@ -384,7 +518,7 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
 
         dto = data.get("bideContractorInputResultDTO") or data
         if isinstance(dto, dict):
-            decision_no = str(dto.get("decisionNo") or "").strip()
+            decision_no = _extract_first_str(dto, ["decisionNo", "decision_no", "qdpdNo"])
 
             for lot in (dto.get("lotResultDTO") or []):
                 if not isinstance(lot, dict):
@@ -394,8 +528,8 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
                     if not isinstance(c, dict):
                         continue
                     if c.get("bidResult") in [1, "1", None]:
-                        v_name = str(c.get("ventureName") or "").strip()
-                        o_name = str(c.get("orgFullname") or "").strip()
+                        v_name = _extract_first_str(c, ["ventureName", "venture_name"])
+                        o_name = _extract_first_str(c, ["orgFullname", "contractorName", "orgName"])
                         display_c = f"{v_name} ({o_name})" if (v_name and o_name and v_name != o_name) else (v_name or o_name)
                         if display_c:
                             winners.append(display_c)
@@ -403,30 +537,36 @@ def get_kqlcnt_detail_and_items(driver, input_result_id, notify_id, notify_no, n
                         if w_p:
                             win_prices.append(format_currency(w_p))
 
-                raw_goods = lot.get("goodsList")
+                raw_goods = lot.get("goodsList") or lot.get("goods_list") or lot.get("lotResultItems")
+                rows_to_parse = []
                 if raw_goods:
                     try:
-                        g_arr = json.loads(raw_goods) if isinstance(raw_goods, str) else raw_goods
-                        if isinstance(g_arr, list):
-                            for g_entry in g_arr:
-                                fv = (g_entry or {}).get("formValue")
-                                if isinstance(fv, str):
-                                    fv = json.loads(fv)
-                                tbl = (((fv or {}).get("lotContent") or {}).get("Table")) or []
-                                for row in tbl:
-                                    if isinstance(row, dict):
-                                        g_name = str(row.get("name") or "").strip()
-                                        if g_name:
-                                            goods_items.append({
-                                                "ten_thiet_bi": g_name,
-                                                "model": str(row.get("codeGood") or row.get("code") or "").strip(),
-                                                "hang_sx": str(row.get("labelGood") or row.get("manufacturer") or "").strip(),
-                                                "xuat_xu": str(row.get("origin") or "").strip(),
-                                                "so_luong": row.get("qty", ""),
-                                                "don_vi": str(row.get("uom") or "").strip(),
-                                            })
+                        parsed_goods = json.loads(raw_goods) if isinstance(raw_goods, str) else raw_goods
+                        rows_to_parse = _collect_table_rows_recursive(parsed_goods)
                     except Exception:
-                        pass
+                        rows_to_parse = []
+
+                if not rows_to_parse and isinstance(lot, dict):
+                    rows_to_parse = _collect_table_rows_recursive(lot)
+
+                for row in rows_to_parse:
+                    g_name = _extract_first_str(row, ["name", "tenHangHoa", "goodName", "itemName", "goodsName"])
+                    if not g_name:
+                        continue
+                    g_model = _extract_first_str(row, ["codeGood", "model", "modelCode", "code", "kyHieuMaHieu"])
+                    g_brand = _extract_first_str(row, ["labelGood", "lableGood", "manufacturer", "brand", "brandName", "hangSx"])
+                    g_origin = _extract_first_str(row, ["origin", "originName", "countryOrigin", "xuatXu", "nation"])
+                    g_qty = _extract_first_str(row, ["qty", "quantity", "originQty", "soLuong"])
+                    g_uom = _extract_first_str(row, ["uom", "unit", "donViTinh"])
+
+                    goods_items.append({
+                        "ten_thiet_bi": g_name,
+                        "model": g_model,
+                        "hang_sx": g_brand,
+                        "xuat_xu": g_origin,
+                        "so_luong": g_qty,
+                        "don_vi": g_uom,
+                    })
     except Exception as e:
         print(f"[CẢNH BÁO BÓC TÁCH KQLCNT {notify_no}] {e}")
 
@@ -538,9 +678,9 @@ def analyze_items_with_ai(items):
         prompt = f"""
 Bạn là chuyên gia thẩm định kết quả trúng thầu thiết bị y tế mua mới.
 Hãy kiểm tra từng gói thầu trong danh sách:
-1. Giữ nguyên mọi trường gốc.
+1. Giữ nguyên mọi trường gốc (bao gồm "manufacturer").
 2. Thêm trường boolean "is_new_equipment": đặt false nếu là sửa chữa, thay thế linh kiện, bảo trì, bảo dưỡng, phụ kiện, vật tư tiêu hao hoặc ngoài y tế; đặt true nếu là mua sắm/cung cấp thiết bị y tế mới.
-3. Thêm trường "reason": CHỈ tóm tắt các thiết bị nằm trong "matched_goods_items" (khớp từ khóa/nhóm), bỏ qua các mặt hàng khác không liên quan trong cùng gói thầu. Nêu rõ tên thiết bị, model/hãng/xuất xứ/số lượng, nhà thầu trúng và giá trúng thầu.
+3. Thêm trường "reason": CHỈ tóm tắt các thiết bị nằm trong "matched_goods_items" (khớp từ khóa/nhóm), bỏ qua các mặt hàng khác không liên quan trong cùng gói thầu. Nêu rõ tên thiết bị, hãng sản xuất, nhà thầu trúng và giá trúng thầu.
 4. Trả về đúng mảng JSON thuần túy (không markdown).
 
 Danh sách:
@@ -586,11 +726,15 @@ Danh sách:
     return out
 
 # ==============================================================================
-# 5. MAIN: LƯU _CRAWL_STATE VÀ GHI GOOGLE SHEET NGAY SAU MỖI TỪ KHÓA
+# 5. MAIN: NẠP '_KEYWORD_CONFIG', LƯU '_CRAWL_STATE' & GHI SHEET TỪNG TỪ KHÓA
 # ==============================================================================
 def main():
+    global PRODUCT_GROUPS
     sh = connect_gsheet_client()
-    state_map, existing_keys_by_tab, all_pairs = load_state_and_existing_keys(sh)
+    PRODUCT_GROUPS = load_product_groups_from_gsheet(sh, PRODUCT_GROUPS)
+    PRODUCT_GROUPS = apply_custom_keywords_env(PRODUCT_GROUPS)
+
+    state_map, existing_keys_by_tab, all_pairs = load_state_and_existing_keys(sh, PRODUCT_GROUPS)
 
     driver = init_driver()
     final_by_tab = {t_name: [] for _, _, t_name in all_pairs}
@@ -747,9 +891,23 @@ def main():
 
                     matched_goods_items = []
                     for g in goods_items:
-                        item_text = f"{g.get('ten_thiet_bi', '')} {g.get('model', '')} {g.get('hang_sx', '')}".lower()
+                        item_text = (
+                            f"{g.get('ten_thiet_bi', '')} {g.get('model', '')} "
+                            f"{g.get('hang_sx', '')} {g.get('xuat_xu', '')}"
+                        ).lower()
                         if any(k in item_text for k in active_item_kws):
                             matched_goods_items.append(g)
+
+                    if goods_items and not matched_goods_items:
+                        token_parts = [
+                            tok for tok in re.split(r"\s+", kw_low)
+                            if len(tok) >= 4 and tok not in ("máy", "hệ", "thống", "bộ", "chụp", "soi")
+                        ]
+                        if token_parts:
+                            for g in goods_items:
+                                item_text = f"{g.get('ten_thiet_bi', '')} {g.get('model', '')} {g.get('hang_sx', '')}".lower()
+                                if any(tp in item_text for tp in token_parts):
+                                    matched_goods_items.append(g)
 
                     if goods_items:
                         if not matched_goods_items:
@@ -765,12 +923,7 @@ def main():
 
                     final_winners = deep_winners or [str(x).strip() for x in search_winners if str(x).strip()]
                     final_win_prices = deep_prices or ([search_win_price] if search_win_price != "Chưa công khai" else [])
-
-                    brands = list(dict.fromkeys([g["hang_sx"] for g in matched_goods_items if g.get("hang_sx")]))
-                    models_info = list(dict.fromkeys([
-                        f"{g['ten_thiet_bi']} | Model: {g['model'] or '-'} | Hãng: {g['hang_sx'] or '-'} | XX: {g['xuat_xu'] or '-'} | SL: {g['so_luong'] or '-'}"
-                        for g in matched_goods_items
-                    ]))
+                    manufacturer_str = extract_manufacturer_text(matched_goods_items, goods_items, title)
 
                     kw_matched_items.append({
                         "code": code,
@@ -783,11 +936,10 @@ def main():
                         "province": extract_province_nationwide(item),
                         "investor": investor,
                         "title": title,
+                        "manufacturer": manufacturer_str,
                         "pkg_price": pkg_price,
                         "winner_name": "; ".join(final_winners) if final_winners else "Xem chi tiết",
                         "win_price": "; ".join(final_win_prices) if final_win_prices else pkg_price,
-                        "brands_detected": ", ".join(brands) if brands else kw_low.upper(),
-                        "models_detail": "\n".join(models_info),
                         "matched_goods_items": matched_goods_items[:15],
                         "detail_url": build_kqlcnt_url(item, code, notify_ver)
                     })
