@@ -22,7 +22,6 @@ PRODUCT_GROUPS = {
         "nội soi dạ dày",
         "nội soi đại tràng",
         "nội soi khí phế quản",
-        "nội soi tai mũi họng",
         "nội soi phẫu thuật",
         "ống soi mềm",
         "ống soi cứng",
@@ -67,7 +66,7 @@ NON_NEW_DEVICE_KEYWORDS = [
     "cải tạo", "nâng cấp phòng", "khắc phục sự cố",
     "coldhead", "đầu phát tia", "bóng x-quang", "bóng ct",
     "thuê máy", "cho thuê", "thuê thiết bị", "thuê hệ thống",
-    "vật tư tiêu hao", "hóa chất", "sinh phẩm"
+    "vật tư tiêu hao", "hóa chất", "sinh phẩm", "nội soi tai mũi họng"
 ]
 
 EXCLUDE_NON_MEDICAL_PATTERNS = [
